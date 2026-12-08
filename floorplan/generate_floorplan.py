@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""NOC floorplan for a Muse-legal 1 mm x 2 mm die.
+"""NOC floorplan for a Muse-legal 2 mm x 1 mm die.
 
-X = 1 mm, Y = 2 mm, area 2.00 mm^2, aspect ratio 2.
-Two flying-cap groups fit at true size. Four do not.
+X = 2 mm, Y = 1 mm, area 2.00 mm^2, aspect ratio 2.
+Two flying-cap groups fit side by side. Four do not.
 """
 
 from pptx import Presentation
@@ -13,9 +13,9 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
 # Muse 65 nm shared block: Y is 1, 2 or 3 mm; X >= 0.6 mm; AR <= 3.
-# This die is X = 1 mm, Y = 2 mm.
-DIE_W = 1000
-DIE_H = 2000
+# This die is X = 2 mm, Y = 1 mm.
+DIE_W = 2000
+DIE_H = 1000
 SEAL = 12
 PAD_TO_SEAL = 10  # placeholder for the pad-to-seal minimum
 PAD_RADIAL = 60
@@ -95,9 +95,9 @@ def build():
 
 
 def draw_chip(slide):
-    plot_h = 6.4
-    scale = plot_h / DIE_H
-    ox, oy = 0.25, 0.28
+    plot_w = 8.2
+    scale = plot_w / DIE_W
+    ox, oy = 0.22, 0.35
 
     def X(um):
         return Inches(ox + um * scale)
@@ -139,20 +139,21 @@ def draw_chip(slide):
 
     tiles, tile_w, tile_h, x_pad = true_tile()
     side = pad_outer + PAD_RADIAL + 8
-    gap = 36
-    pair_h = tile_h * 2 + gap
-    y0 = (DIE_H - pair_h) / 2
-    x0 = side
+    gap = 100
+    pair_w = tile_w * 2 + gap
+    y0 = (DIE_H - tile_h) / 2
+    x0 = side + (DIE_W - 2 * side - pair_w) / 2
     caps = [(0, "CF1", "VC1", "VLH", "C44747"), (1, "CF2", "VC2", "", "888888")]
     span = 4 * PITCH + PAD
     for index, cf, vc, tag, tag_color in caps:
-        oy = y0 + index * (tile_h + gap)
+        oy = y0
+        ox = x0 + index * (tile_w + gap)
         for item in tiles:
             if item["name"] in ("Ptag", "Ntag"):
                 continue
             text = cf if item["name"] == "0201" else item["text"]
             box(
-                x0 + item["x"],
+                ox + item["x"],
                 oy + item["y"],
                 item["w"],
                 item["h"],
@@ -164,26 +165,21 @@ def draw_chip(slide):
                 dashed=item["dashed"],
                 bold=item["weight"],
             )
-        box(x0 + x_pad, oy + 145, span, 36, None, f"{vc}P", 10, line=None, bold=True, name=f"{cf}-P")
-        box(x0 + x_pad, oy + 590, span, 36, None, f"{vc}N", 10, line=None, bold=True, name=f"{cf}-N")
+        box(ox + x_pad, oy + 145, span, 36, None, f"{vc}P", 10, line=None, bold=True, name=f"{cf}-P")
+        box(ox + x_pad, oy + 590, span, 36, None, f"{vc}N", 10, line=None, bold=True, name=f"{cf}-N")
         if tag:
-            box(x0 + 2, oy + 2, 70, 22, tag_color, tag, 9, line=tag_color, font="FFFFFF", bold=True, name=f"{cf}-tag")
+            box(ox + 2, oy + 2, 70, 22, tag_color, tag, 9, line=tag_color, font="FFFFFF", bold=True, name=f"{cf}-tag")
 
-    channel_x = x0 + tile_w + 6
-    channel_w = DIE_W - side - channel_x
-    if channel_w > 20:
-        box(channel_x, y0, channel_w, pair_h, "F4F1EA", "LDO\n放不下", 8, name="ldo-note")
-
-    notes = slide.shapes.add_textbox(Inches(3.7), Inches(0.28), Inches(9.3), Inches(6.9))
+    notes = slide.shapes.add_textbox(Inches(8.55), Inches(0.35), Inches(4.5), Inches(6.8))
     write_lines(
         notes,
         [
-            ("X = 1 mm，Y = 2 mm", 18, True),
-            ("含 seal ring，面积 2.00 mm²，长宽比 2。符合 Muse 65 nm：Y 为 2 mm，X ≥ 0.6 mm，AR ≤ 3。", 13, False),
-            ("左右 pad 外沿距 seal ring 内沿 10 µm。上下短边只有 seal ring，没有打线 pad，否则高度不够放两颗 CF。10 µm 和 seal 宽 12 µm 都是占位，换成手册最小 DRC 后仍贴着这条线。", 13, False),
-            ("图上是真实尺寸的 CF1（VLH）和 CF2。S1 在 P 左边，S2 在 P 右边；S4 在 N 左边靠焊盘，S5 在 S4 外面，S6 在 N 右边。S3 仍在左列空档，位置未指定。", 13, False),
-            ("四组放不进这颗芯片。一颗连管子大约 0.70 × 0.92 mm。两颗刚刚放进 2 mm 的高度。再加 CF3、CF4 还要大约 1.9 mm，芯片没有这段高度，左右也只剩一条窄缝，并排放不下第二列。", 13, False),
-            ("换成 01005 也放不下四组。高度是两颗 460 µm 的 2V 管决定的，电容从 0.60 mm 缩到 0.40 mm 省不掉这段。01005 本体宽只有 0.20 mm，现在这排 0.348 mm 的焊盘也盖不住它。", 13, False),
+            ("X = 2 mm，Y = 1 mm", 18, True),
+            ("含 seal ring，面积 2.00 mm²，长宽比 2。符合 Muse 65 nm：Y 为 1 mm，X = 2 mm ≥ 0.6 mm，AR = 2。", 13, False),
+            ("左右短边有打线 pad，外沿距 seal ring 内沿 10 µm。上下长边只有 seal ring。Y 只有 1 mm，再加一排 60 µm 的 pad，924 µm 高的这一组就放不进去。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
+            ("CF1（VLH）和 CF2 按真实尺寸横排放。S1 在 P 左边，S2 在 P 右边；S4 在 N 左边靠焊盘，S5 在 S4 外面，S6 在 N 右边。S3 在左列空档，位置未指定。", 13, False),
+            ("四组仍然放不进。一组约 0.70 × 0.92 mm。X 方向去掉左右 pad 后约 1.82 mm，只能横放两组。Y 方向 1 mm 放不了第二排。", 13, False),
+            ("换成 01005 也放不下四组。高度由两颗 460 µm 的 2V 管决定，电容缩短省不掉。01005 本体宽 0.20 mm，这排 0.348 mm 的焊盘也盖不住。", 13, False),
         ],
     )
 
@@ -244,7 +240,7 @@ def draw_true_tile(slide):
             ("S1、S2、S4 是 2V 堆叠，110×460，中间一条线是串联。S3、S5、S6 是 1V，110×230。", 13, False),
             ("虚线是 0201 本体 600×300。焊接盘按电极 150 µm 来摆。", 13, False),
             ("S3 不在你指定的边上，先放在左列中间，拖走即可。", 13, False),
-            ("一颗大约 704 × 924 µm。1 mm × 2 mm 的芯片沿高度只能放下两颗。四颗和 01005 的结论写在第 1 页。", 13, False),
+            ("一颗 704 × 924 µm。X = 2 mm、Y = 1 mm 的芯片横着只能放两颗，竖着放不了第二排。", 13, False),
         ],
     )
 
