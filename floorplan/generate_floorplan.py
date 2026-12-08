@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Preliminary NOC floorplan.
+"""NOC floorplan for a Muse-legal 1 mm x 2 mm die.
 
-Die area is exactly 2.00 mm^2 including the seal ring.
-Four flying caps use the same neighbor pattern. Real pad and FET
-sizes do not fit in that area; slide 1 is the packed 2 mm^2 view,
-slide 2 is one capacitor at true micrometers.
+X = 1 mm, Y = 2 mm, area 2.00 mm^2, aspect ratio 2.
+Two flying-cap groups fit at true size. Four do not.
 """
 
 from pptx import Presentation
@@ -14,9 +12,10 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-# Die including seal ring. 1600 * 1250 = 2_000_000 µm^2.
-DIE_W = 1600
-DIE_H = 1250
+# Muse 65 nm shared block: Y is 1, 2 or 3 mm; X >= 0.6 mm; AR <= 3.
+# This die is X = 1 mm, Y = 2 mm.
+DIE_W = 1000
+DIE_H = 2000
 SEAL = 12
 PAD_TO_SEAL = 10  # placeholder for the pad-to-seal minimum
 PAD_RADIAL = 60
@@ -51,34 +50,34 @@ def true_tile():
     x_outer = 0
     x_inner = FET_W + 10
     x_pad = x_inner + FET_W + 8
-    x_right = x_pad + (4 * PITCH + PAD) + 8
+    span = 4 * PITCH + PAD
+    x_right = x_pad + span + 8
     tile_w = x_right + FET_W
+    # Two 460 µm FETs with a 4 µm gap set the height. The 0201 pad stack fits inside it.
+    tile_h = FET_2V_H + 4 + FET_2V_H
 
-    # Pad rows. y is the top of each 60 µm pad. Two wirebond rows, then two solder rows,
-    # ceramic gap, then the mirror at the other terminal.
-    p_rows = [(92, "wb"), (164, "wb"), (236, "smt"), (308, "smt")]
-    n_rows = [(686, "smt"), (758, "smt"), (830, "wb"), (902, "wb")]
+    p_rows = [(0, "wb"), (72, "wb"), (144, "smt"), (216, "smt")]
+    n_rows = [(594, "smt"), (666, "smt"), (738, "wb"), (810, "wb")]
 
     add(x_inner, 0, FET_W, FET_2V_H, "F3E0C0", "S1\n2V", 14, name="S1", weight=True)
     add(x_inner, FET_2V_H / 2, FET_W, 3, "333333", line="333333", name="S1-mid")
     add(x_right, 0, FET_W, FET_2V_H, "F3E0C0", "S2\n2V", 14, name="S2", weight=True)
     add(x_right, FET_2V_H / 2, FET_W, 3, "333333", line="333333", name="S2-mid")
-    add(x_inner, 594, FET_W, FET_2V_H, "F3E0C0", "S4\n2V", 14, name="S4", weight=True)
-    add(x_inner, 594 + FET_2V_H / 2, FET_W, 3, "333333", line="333333", name="S4-mid")
-    add(x_outer, 240, FET_W, FET_1V_H, "FFFFFF", "S3\n1V", 14, name="S3", weight=True)
-    add(x_outer, 709, FET_W, FET_1V_H, "FFFFFF", "S5\n1V", 14, name="S5", weight=True)
-    add(x_right, 709, FET_W, FET_1V_H, "FFFFFF", "S6\n1V", 14, name="S6", weight=True)
+    add(x_inner, 464, FET_W, FET_2V_H, "F3E0C0", "S4\n2V", 14, name="S4", weight=True)
+    add(x_inner, 464 + FET_2V_H / 2, FET_W, 3, "333333", line="333333", name="S4-mid")
+    add(x_outer, 180, FET_W, FET_1V_H, "FFFFFF", "S3\n1V", 14, name="S3", weight=True)
+    add(x_outer, 590, FET_W, FET_1V_H, "FFFFFF", "S5\n1V", 14, name="S5", weight=True)
+    add(x_right, 590, FET_W, FET_1V_H, "FFFFFF", "S6\n1V", 14, name="S6", weight=True)
 
     for top, kind in p_rows + n_rows:
         fill = "D08A45" if kind == "smt" else "F3E2B0"
         for col in range(5):
             add(x_pad + col * PITCH, top, PAD, PAD, fill, line="333333", name=f"{kind}-{col}")
 
-    add(x_pad + 24, 227, CAP_W, CAP_L, None, "", line="2D6A45", dashed=True, name="0201")
-    span = 4 * PITCH + PAD
-    shapes.append(dict(x=x_pad, y=248, w=span, h=44, fill=None, text="P", size=18, line=None, name="Ptag", dashed=False, weight=True))
-    shapes.append(dict(x=x_pad, y=748, w=span, h=44, fill=None, text="N", size=18, line=None, name="Ntag", dashed=False, weight=True))
-    return shapes, tile_w, 1054, x_pad
+    add(x_pad + 24, 126, CAP_W, CAP_L, None, "", line="2D6A45", dashed=True, name="0201")
+    shapes.append(dict(x=x_pad, y=150, w=span, h=40, fill=None, text="P", size=16, line=None, name="Ptag", dashed=False, weight=True))
+    shapes.append(dict(x=x_pad, y=600, w=span, h=40, fill=None, text="N", size=16, line=None, name="Ntag", dashed=False, weight=True))
+    return shapes, tile_w, tile_h, x_pad
 
 
 def build():
@@ -96,9 +95,9 @@ def build():
 
 
 def draw_chip(slide):
-    plot_h = 6.15
-    scale = plot_h / DIE_H  # inches per µm
-    ox, oy = 0.28, 0.28
+    plot_h = 6.4
+    scale = plot_h / DIE_H
+    ox, oy = 0.25, 0.28
 
     def X(um):
         return Inches(ox + um * scale)
@@ -108,7 +107,7 @@ def draw_chip(slide):
 
     def box(x, y, w, h, fill, text="", size=9, line="222222", name="", dashed=False, bold=False, font="111111"):
         shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, X(x), Y(y), X(w) - X(0), Y(h) - Y(0))
-        shape.name = name or text[:20]
+        shape.name = name or (text[:20] if text else "shape")
         if fill is None:
             shape.fill.background()
         else:
@@ -120,11 +119,10 @@ def draw_chip(slide):
             shape.line.color.rgb = rgb(line)
             shape.line.width = Pt(0.6)
             if dashed:
-                shape.line.dash_style = 4  # dash
+                shape.line.dash_style = 4
         write(shape, text, size, bold, font)
         return shape
 
-    # Die and seal ring.
     box(0, 0, DIE_W, DIE_H, "FBF8F2", name="die", line="111111")
     box(0, 0, DIE_W, SEAL, "2A2A2A", name="seal-top", line="2A2A2A")
     box(0, DIE_H - SEAL, DIE_W, SEAL, "2A2A2A", name="seal-bot", line="2A2A2A")
@@ -133,112 +131,61 @@ def draw_chip(slide):
     corners(slide, X, Y)
 
     pad_outer = SEAL + PAD_TO_SEAL
-    centers_x = edge_centers(DIE_W)
-    centers_y = edge_centers(DIE_H)
-    top_names = ["VIN", "VH", "VM", "VL", "VOUT"]
-    bot_names = ["PGND", "AGND"]
-    left_names = ["AVDD", "CLK", "EN", "VREF", "DT", "PH", "MODE"]
-    right_names = ["HM_H", "HM_M", "ML_M", "ML_L", "LDO", "GND"]
-    for i, cx in enumerate(centers_x):
-        box(cx - PAD_TANG / 2, pad_outer, PAD_TANG, PAD_RADIAL, "F4EAD2", top_names[i % len(top_names)], 7, name=f"pad-top-{i}")
-        box(cx - PAD_TANG / 2, DIE_H - pad_outer - PAD_RADIAL, PAD_TANG, PAD_RADIAL, "F4EAD2", bot_names[i % len(bot_names)], 7, name=f"pad-bot-{i}")
-    for i, cy in enumerate(centers_y):
+    left_names = ["AVDD", "CLK", "EN", "VREF", "DT", "PH", "MODE", "VIN"]
+    right_names = ["PGND", "VH", "VM", "VL", "HM_H", "HM_M", "ML_M", "ML_L", "LDO", "GND"]
+    for i, cy in enumerate(edge_centers(DIE_H)):
         box(pad_outer, cy - PAD_TANG / 2, PAD_RADIAL, PAD_TANG, "F4EAD2", left_names[i % len(left_names)], 7, name=f"pad-left-{i}")
         box(DIE_W - pad_outer - PAD_RADIAL, cy - PAD_TANG / 2, PAD_RADIAL, PAD_TANG, "F4EAD2", right_names[i % len(right_names)], 7, name=f"pad-right-{i}")
 
-    core = pad_outer + PAD_RADIAL + 8
-    core_w = DIE_W - 2 * core
-    core_h = DIE_H - 2 * core
-    ldo_w = 196
-    gut = 6
-    cf_w = core_w - ldo_w - 8
-    cell_w = (cf_w - gut) / 2
-    cell_h = (core_h - gut) / 2
     tiles, tile_w, tile_h, x_pad = true_tile()
-    caps = [
-        (0, 0, "CF1", "VC1", "VLH", "C44747"),
-        (1, 0, "CF2", "VC2", "", "888888"),
-        (0, 1, "CF3", "VC3", "VLM", "2F66B5"),
-        (1, 1, "CF4", "VC4", "", "888888"),
-    ]
-    for col, row, cf, vc, tag, tag_color in caps:
-        ox = core + col * (cell_w + gut)
-        oy = core + row * (cell_h + gut)
-        box(ox, oy, cell_w, cell_h, "F7F6F2", name=cf, line="888888")
-        sx = cell_w / tile_w
-        sy = cell_h / tile_h
+    side = pad_outer + PAD_RADIAL + 8
+    gap = 36
+    pair_h = tile_h * 2 + gap
+    y0 = (DIE_H - pair_h) / 2
+    x0 = side
+    caps = [(0, "CF1", "VC1", "VLH", "C44747"), (1, "CF2", "VC2", "", "888888")]
+    span = 4 * PITCH + PAD
+    for index, cf, vc, tag, tag_color in caps:
+        oy = y0 + index * (tile_h + gap)
         for item in tiles:
             if item["name"] in ("Ptag", "Ntag"):
                 continue
-            text = item["text"]
-            if item["name"] == "0201":
-                text = cf
+            text = cf if item["name"] == "0201" else item["text"]
             box(
-                ox + item["x"] * sx,
-                oy + item["y"] * sy,
-                item["w"] * sx,
-                item["h"] * sy,
+                x0 + item["x"],
+                oy + item["y"],
+                item["w"],
+                item["h"],
                 item["fill"],
                 text,
-                7 if item["w"] > 80 else 6,
+                8 if item["w"] > 80 else 6,
                 item["line"] or "222222",
                 name=f"{cf}-{item['name']}",
                 dashed=item["dashed"],
                 bold=item["weight"],
             )
-        span = 4 * PITCH + PAD
-        box(ox + x_pad * sx, oy + 250 * sy, span * sx, 80 * sy, None, f"{vc}P", 9, line=None, bold=True, name=f"{cf}-P")
-        box(ox + x_pad * sx, oy + 740 * sy, span * sx, 80 * sy, None, f"{vc}N", 9, line=None, bold=True, name=f"{cf}-N")
+        box(x0 + x_pad, oy + 145, span, 36, None, f"{vc}P", 10, line=None, bold=True, name=f"{cf}-P")
+        box(x0 + x_pad, oy + 590, span, 36, None, f"{vc}N", 10, line=None, bold=True, name=f"{cf}-N")
         if tag:
-            box(ox + 4, oy + 4, 46, 16, tag_color, tag, 8, line=tag_color, font="FFFFFF", bold=True, name=f"{cf}-tag")
+            box(x0 + 2, oy + 2, 70, 22, tag_color, tag, 9, line=tag_color, font="FFFFFF", bold=True, name=f"{cf}-tag")
 
-    lx = core + cf_w + 8
-    draw_ldo(box, lx, core, ldo_w, core_h)
+    channel_x = x0 + tile_w + 6
+    channel_w = DIE_W - side - channel_x
+    if channel_w > 20:
+        box(channel_x, y0, channel_w, pair_h, "F4F1EA", "LDO\n放不下", 8, name="ldo-note")
 
-    notes = slide.shapes.add_textbox(Inches(8.55), Inches(0.28), Inches(4.5), Inches(6.9))
-    notes.name = "notes"
-    frame = notes.text_frame
-    frame.word_wrap = True
-    lines = [
-        ("2.00 mm² 初稿", 18, True),
-        ("含 seal ring：1600 × 1250 µm。", 13, False),
-        ("外围 pad 的外沿距 seal ring 内沿 10 µm，按最小间距贴边。这个 10 µm 是占位，换成手册里的最小 DRC。seal ring 宽 12 µm。", 12, False),
-        ("四颗电容都是同一摆法：S1 在 P 阵列左边，S2 在右边；S4 在 N 阵列左边靠焊盘，S5 在 S4 外侧，S6 在 N 阵列右边。S3 先放在左边空档，图上标了 1V，位置还没指定。", 12, False),
-        ("上排 CF1、CF2 给 VLH，CF1 标了 VLH。下排 CF3、CF4 给 VLM，CF3 标了 VLM。", 12, False),
-        ("真实一颗：焊盘 60 µm、pitch 72 µm、一排 348 µm；1V 管 110×230；2V 管 110×460；0201 为 600×300。这样四组加上围边大约 3.7 mm²，装不进 2 mm²。这一页为了放进芯片，把每组纵向压短了。真实单颗在第 2 页。", 12, False),
-        ("右边 LDO、nch25、四个 ShuntReg 和 250 pF 都是占位。nch25 只有一颗。改块的位置直接拖。", 12, False),
-    ]
-    for i, (text, size, bold) in enumerate(lines):
-        p = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
-        p.text = text
-        p.font.size = Pt(size)
-        p.font.bold = bold
-        p.font.name = "Microsoft YaHei"
-        p.font.color.rgb = rgb("1A1A1A")
-        p.space_after = Pt(8)
-
-
-def draw_ldo(box, x, y, w, h):
-    box(x, y, w, h, "F8F6F0", name="ldo-column")
-    gap = 6
-    y0 = y + 6
-    box(x + 6, y0, w - 12, 70, "E5F0E2", "LDO\nctrl", 9, name="ldo-ctrl", bold=True)
-    y0 += 76
-    box(x + 6, y0, w - 12, 110, "F3E6C4", "nch25\n×1", 10, name="nch25", bold=True)
-    y0 += 116
-    rails = ["HM_H pch", "HM_M nch", "ML_M pch", "ML_L nch"]
-    each = 36
-    for name in rails:
-        box(x + 6, y0, w - 12, each - 4, "E5F0E2", name, 8, name=name)
-        y0 += each
-    y0 += 4
-    left_h = y + h - y0 - 6
-    cap_h = max(28, (left_h - 3 * gap) / 2)
-    labels = ["250p VH–HH", "250p HM–VM", "250p VM–ML", "250p LL–VL"]
-    for i, label in enumerate(labels):
-        cx = x + 6 + (i % 2) * ((w - 16) / 2 + 2)
-        cy = y0 + (i // 2) * (cap_h + gap)
-        box(cx, cy, (w - 18) / 2, cap_h, "D7E4F2", label, 7, name=label)
+    notes = slide.shapes.add_textbox(Inches(3.7), Inches(0.28), Inches(9.3), Inches(6.9))
+    write_lines(
+        notes,
+        [
+            ("X = 1 mm，Y = 2 mm", 18, True),
+            ("含 seal ring，面积 2.00 mm²，长宽比 2。符合 Muse 65 nm：Y 为 2 mm，X ≥ 0.6 mm，AR ≤ 3。", 13, False),
+            ("左右 pad 外沿距 seal ring 内沿 10 µm。上下短边只有 seal ring，没有打线 pad，否则高度不够放两颗 CF。10 µm 和 seal 宽 12 µm 都是占位，换成手册最小 DRC 后仍贴着这条线。", 13, False),
+            ("图上是真实尺寸的 CF1（VLH）和 CF2。S1 在 P 左边，S2 在 P 右边；S4 在 N 左边靠焊盘，S5 在 S4 外面，S6 在 N 右边。S3 仍在左列空档，位置未指定。", 13, False),
+            ("四组放不进这颗芯片。一颗连管子大约 0.70 × 0.92 mm。两颗刚刚放进 2 mm 的高度。再加 CF3、CF4 还要大约 1.9 mm，芯片没有这段高度，左右也只剩一条窄缝，并排放不下第二列。", 13, False),
+            ("换成 01005 也放不下四组。高度是两颗 460 µm 的 2V 管决定的，电容从 0.60 mm 缩到 0.40 mm 省不掉这段。01005 本体宽只有 0.20 mm，现在这排 0.348 mm 的焊盘也盖不住它。", 13, False),
+        ],
+    )
 
 
 def draw_true_tile(slide):
@@ -256,7 +203,7 @@ def draw_true_tile(slide):
     write_box(title, "单颗 CF 真实尺寸（µm）。四颗都按这个邻接关系摆。", 16, True)
 
     for item in tiles:
-        if item["fill"] is None and not item["text"]:
+        if item["fill"] is None and not item["text"] and item["line"] is None:
             continue
         shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, X(item["x"]), Y(item["y"]), X(item["w"]) - X(0), Y(item["h"]) - Y(0))
         shape.name = "true-" + item["name"]
@@ -297,7 +244,7 @@ def draw_true_tile(slide):
             ("S1、S2、S4 是 2V 堆叠，110×460，中间一条线是串联。S3、S5、S6 是 1V，110×230。", 13, False),
             ("虚线是 0201 本体 600×300。焊接盘按电极 150 µm 来摆。", 13, False),
             ("S3 不在你指定的边上，先放在左列中间，拖走即可。", 13, False),
-            ("四组按这个尺寸并排，含 12 µm seal ring 和贴边 pad，芯片大约 3.7 mm²。2 mm² 那一页是压进框里的相对位置。", 13, False),
+            ("一颗大约 704 × 924 µm。1 mm × 2 mm 的芯片沿高度只能放下两颗。四颗和 01005 的结论写在第 1 页。", 13, False),
         ],
     )
 
