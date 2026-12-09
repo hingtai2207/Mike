@@ -9,6 +9,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from lxml import etree
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
@@ -16,6 +17,9 @@ from pptx.util import Emu, Inches, Pt
 # This die is X = 2 mm, Y = 1 mm.
 DIE_W = 2000
 DIE_H = 1000
+# Inches per micrometre. Page 1 draws the 2 mm die at this scale.
+# Later pages use the same number, so a copied shape lands at the same size.
+INCH_PER_UM = 8.2 / DIE_W
 SEAL = 12
 PAD_TO_SEAL = 10  # placeholder for the pad-to-seal minimum
 PAD_RADIAL = 60
@@ -84,19 +88,17 @@ def build():
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
-    prs.slides.add_slide(prs.slide_layouts[6])
-    prs.slides.add_slide(prs.slide_layouts[6])
-    slide1 = prs.slides[0]
-    slide2 = prs.slides[1]
-
-    draw_chip(slide1)
-    draw_true_tile(slide2)
+    blank = prs.slide_layouts[6]
+    draw_chip(prs.slides.add_slide(blank))
+    draw_transistors(prs.slides.add_slide(blank))
+    draw_mlcc_plates(prs.slides.add_slide(blank))
+    draw_bond_pads(prs.slides.add_slide(blank))
     return prs
 
 
 def draw_chip(slide):
-    plot_w = 8.2
-    scale = plot_w / DIE_W
+    plot_w = INCH_PER_UM * DIE_W
+    scale = INCH_PER_UM
     ox, oy = 0.22, 0.35
 
     def X(um):
@@ -137,49 +139,15 @@ def draw_chip(slide):
         box(pad_outer, cy - PAD_TANG / 2, PAD_RADIAL, PAD_TANG, "F4EAD2", left_names[i % len(left_names)], 7, name=f"pad-left-{i}")
         box(DIE_W - pad_outer - PAD_RADIAL, cy - PAD_TANG / 2, PAD_RADIAL, PAD_TANG, "F4EAD2", right_names[i % len(right_names)], 7, name=f"pad-right-{i}")
 
-    tiles, tile_w, tile_h, x_pad = true_tile()
-    side = pad_outer + PAD_RADIAL + 8
-    gap = 100
-    pair_w = tile_w * 2 + gap
-    y0 = (DIE_H - tile_h) / 2
-    x0 = side + (DIE_W - 2 * side - pair_w) / 2
-    caps = [(0, "CF1", "VC1", "VLH", "C44747"), (1, "CF2", "VC2", "", "888888")]
-    span = 4 * PITCH + PAD
-    for index, cf, vc, tag, tag_color in caps:
-        oy = y0
-        ox = x0 + index * (tile_w + gap)
-        for item in tiles:
-            if item["name"] in ("Ptag", "Ntag"):
-                continue
-            text = cf if item["name"] == "0201" else item["text"]
-            box(
-                ox + item["x"],
-                oy + item["y"],
-                item["w"],
-                item["h"],
-                item["fill"],
-                text,
-                8 if item["w"] > 80 else 6,
-                item["line"] or "222222",
-                name=f"{cf}-{item['name']}",
-                dashed=item["dashed"],
-                bold=item["weight"],
-            )
-        box(ox + x_pad, oy + 145, span, 36, None, f"{vc}P", 10, line=None, bold=True, name=f"{cf}-P")
-        box(ox + x_pad, oy + 590, span, 36, None, f"{vc}N", 10, line=None, bold=True, name=f"{cf}-N")
-        if tag:
-            box(ox + 2, oy + 2, 70, 22, tag_color, tag, 9, line=tag_color, font="FFFFFF", bold=True, name=f"{cf}-tag")
-
     notes = slide.shapes.add_textbox(Inches(8.55), Inches(0.35), Inches(4.5), Inches(6.8))
     write_lines(
         notes,
         [
             ("X = 2 mm，Y = 1 mm", 18, True),
-            ("含 seal ring，面积 2.00 mm²，长宽比 2。符合 Muse 65 nm：Y 为 1 mm，X = 2 mm ≥ 0.6 mm，AR = 2。", 13, False),
-            ("左右短边有打线 pad，外沿距 seal ring 内沿 10 µm。上下长边只有 seal ring。Y 只有 1 mm，再加一排 60 µm 的 pad，924 µm 高的这一组就放不进去。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
-            ("CF1（VLH）和 CF2 按真实尺寸横排放。S1 在 P 左边，S2 在 P 右边；S4 在 N 左边靠焊盘，S5 在 S4 外面，S6 在 N 右边。S3 在左列空档，位置未指定。", 13, False),
-            ("四组仍然放不进。一组约 0.70 × 0.92 mm。X 方向去掉左右 pad 后约 1.82 mm，只能横放两组。Y 方向 1 mm 放不了第二排。", 13, False),
-            ("换成 01005 也放不下四组。高度由两颗 460 µm 的 2V 管决定，电容缩短省不掉。01005 本体宽 0.20 mm，这排 0.348 mm 的焊盘也盖不住。", 13, False),
+            ("含 seal ring，面积 2.00 mm²。后面几页的管子、MLCC 盘子和 PAD 与这一页同一比例，复制过来就是芯片上的大小。", 13, False),
+            ("左右短边的 pad 外沿距 seal ring 内沿 10 µm。上下长边只有 seal ring。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
+            ("2V 按你给的版图单元 250×210 µm，不是之前把 110×230 叠成的 460 µm。1V 是 110×130 µm，2.5V 是 500×110 µm。", 13, False),
+            ("第 2 页是这三种管子。第 3 页是 4 个 MLCC 放置盘子，每个是一组，可以整组拖动。第 4 页是和左右短边相同尺寸的 PAD。", 13, False),
         ],
     )
 
@@ -243,6 +211,133 @@ def draw_true_tile(slide):
             ("一颗 704 × 924 µm。X = 2 mm、Y = 1 mm 的芯片横着只能放两颗，竖着放不了第二排。", 13, False),
         ],
     )
+
+
+def um(value):
+    return Inches(value * INCH_PER_UM)
+
+
+def part_box(slide, x_um, y_um, w_um, h_um, fill, text, size=12, line="222222", name="", dashed=False, bold=True):
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, um(x_um), um(y_um), um(w_um), um(h_um))
+    shape.name = name or text[:24]
+    if fill is None:
+        shape.fill.background()
+    else:
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = rgb(fill)
+    if line is None:
+        shape.line.fill.background()
+    else:
+        shape.line.color.rgb = rgb(line)
+        shape.line.width = Pt(0.75)
+        if dashed:
+            shape.line.dash_style = 4
+    write(shape, text, size, bold, "111111")
+    return shape
+
+
+def group_shapes(slide, shapes, name):
+    """Make one draggable group. Child coordinates become relative to the group."""
+    elements = [shape._element for shape in shapes]
+    offs = []
+    for element in elements:
+        off = element.find(".//" + qn("a:off"))
+        ext = element.find(".//" + qn("a:ext"))
+        offs.append((int(off.get("x")), int(off.get("y")), int(ext.get("cx")), int(ext.get("cy")), off))
+    min_x = min(item[0] for item in offs)
+    min_y = min(item[1] for item in offs)
+    max_x = max(item[0] + item[2] for item in offs)
+    max_y = max(item[1] + item[3] for item in offs)
+    sp_tree = slide.shapes._spTree
+    for element in elements:
+        sp_tree.remove(element)
+    for x, y, _cx, _cy, off in offs:
+        off.set("x", str(x - min_x))
+        off.set("y", str(y - min_y))
+    group = etree.Element(qn("p:grpSp"))
+    nv = etree.SubElement(group, qn("p:nvGrpSpPr"))
+    c_nv_pr = etree.SubElement(nv, qn("p:cNvPr"))
+    used = [int(node.get("id")) for node in sp_tree.iter(qn("p:cNvPr")) if node.get("id")]
+    c_nv_pr.set("id", str(max(used, default=1) + 1))
+    c_nv_pr.set("name", name)
+    etree.SubElement(nv, qn("p:cNvGrpSpPr"))
+    etree.SubElement(nv, qn("p:nvPr"))
+    grp_pr = etree.SubElement(group, qn("p:grpSpPr"))
+    xfrm = etree.SubElement(grp_pr, qn("a:xfrm"))
+    off = etree.SubElement(xfrm, qn("a:off"))
+    off.set("x", str(min_x))
+    off.set("y", str(min_y))
+    ext = etree.SubElement(xfrm, qn("a:ext"))
+    ext.set("cx", str(max_x - min_x))
+    ext.set("cy", str(max_y - min_y))
+    ch_off = etree.SubElement(xfrm, qn("a:chOff"))
+    ch_off.set("x", "0")
+    ch_off.set("y", "0")
+    ch_ext = etree.SubElement(xfrm, qn("a:chExt"))
+    ch_ext.set("cx", str(max_x - min_x))
+    ch_ext.set("cy", str(max_y - min_y))
+    for element in elements:
+        group.append(element)
+    sp_tree.append(group)
+
+
+def slide_title(slide, text):
+    box = slide.shapes.add_textbox(Inches(0.3), Inches(0.12), Inches(12.5), Inches(0.4))
+    write(box, text, 16, True, "111111")
+
+
+def draw_transistors(slide):
+    slide_title(slide, "和第一页同一比例。2V 250×210，1V 110×130，2.5V 500×110。复制到第一页即可。")
+    y = 180
+    for index in range(6):
+        part_box(slide, 40 + index * 280, y, 250, 210, "F3E0C0", "2V\n250×210", 14, name=f"fet-2v-{index}")
+    y = 460
+    for index in range(8):
+        part_box(slide, 40 + index * 150, y, 110, 130, "FFFFFF", "1V\n110×130", 11, name=f"fet-1v-{index}")
+    y = 680
+    for index in range(2):
+        part_box(slide, 40 + index * 560, y, 500, 110, "F3E6C4", "2.5V  500×110", 14, name=f"fet-25-{index}")
+
+
+def mlcc_plate(slide, origin_x, origin_y, name):
+    """0201 landing: 5 pads at 72 µm, four rows each end. One group."""
+    made = []
+    rows = [(0, "wb"), (72, "wb"), (144, "smt"), (216, "smt"), (594, "smt"), (666, "smt"), (738, "wb"), (810, "wb")]
+    for top, kind in rows:
+        fill = "D08A45" if kind == "smt" else "F3E2B0"
+        for col in range(5):
+            made.append(part_box(
+                slide, origin_x + col * PITCH, origin_y + top, PAD, PAD, fill, "", 8,
+                name=f"{name}-{kind}-{col}",
+            ))
+    made.append(part_box(
+        slide, origin_x + 24, origin_y + 126, CAP_W, CAP_L, None, "0201", 12,
+        line="2D6A45", dashed=True, name=f"{name}-body",
+    ))
+    made.append(part_box(
+        slide, origin_x, origin_y + 150, 4 * PITCH + PAD, 36, None, "P", 12, line=None, name=f"{name}-P",
+    ))
+    made.append(part_box(
+        slide, origin_x, origin_y + 600, 4 * PITCH + PAD, 36, None, "N", 12, line=None, name=f"{name}-N",
+    ))
+    group_shapes(slide, made, name)
+
+
+def draw_mlcc_plates(slide):
+    slide_title(slide, "MLCC 放置盘子，和第一页同一比例。一排 5 个 60 µm、pitch 72 µm。橙是焊接，浅黄是打线。整组拖动。")
+    for index in range(4):
+        mlcc_plate(slide, 40 + index * 420, 160, f"MLCC-{index + 1}")
+
+
+def draw_bond_pads(slide):
+    slide_title(slide, "PAD，和第一页左右短边的焊盘同一尺寸、同一比例：60 µm × 72 µm。")
+    for index in range(12):
+        col = index % 6
+        row = index // 6
+        part_box(
+            slide, 40 + col * 120, 200 + row * 140, PAD_RADIAL, PAD_TANG,
+            "F4EAD2", "PAD", 10, name=f"bond-{index}",
+        )
 
 
 def corners(slide, X, Y):
