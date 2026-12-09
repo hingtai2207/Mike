@@ -146,7 +146,7 @@ def draw_chip(slide):
             ("X = 2 mm，Y = 1 mm", 18, True),
             ("含 seal ring，面积 2.00 mm²。后面几页的管子、MLCC 盘子和 PAD 与这一页同一比例，复制过来就是芯片上的大小。", 13, False),
             ("左右短边的 pad 外沿距 seal ring 内沿 10 µm。上下长边只有 seal ring。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
-            ("2V 按你给的版图单元 250×210 µm，不是之前把 110×230 叠成的 460 µm。1V 是 110×130 µm，2.5V 是 500×110 µm。", 13, False),
+            ("2V 是 230×220 µm，1V 是 110×230 µm，2.5V 是 500×110 µm。宽在前，高在后，和这一页的 X、Y 同一个方向。", 13, False),
             ("第 2 页是这三种管子。第 3 页是 4 个 MLCC 放置盘子，每个是一组，可以整组拖动。第 4 页是和左右短边相同尺寸的 PAD。", 13, False),
         ],
     )
@@ -287,16 +287,19 @@ def slide_title(slide, text):
 
 
 def draw_transistors(slide):
-    slide_title(slide, "和第一页同一比例。2V 250×210，1V 110×130，2.5V 500×110。复制到第一页即可。")
-    y = 180
+    slide_title(slide, "和第一页同一比例。点一个，复制到第一页，大小不用改。宽 × 高。")
+    caption = slide.shapes.add_textbox(um(40), um(80), um(1600), um(70))
+    write(caption, "2V   230 µm × 220 µm", 16, True, "111111")
     for index in range(6):
-        part_box(slide, 40 + index * 280, y, 250, 210, "F3E0C0", "2V\n250×210", 14, name=f"fet-2v-{index}")
-    y = 460
-    for index in range(8):
-        part_box(slide, 40 + index * 150, y, 110, 130, "FFFFFF", "1V\n110×130", 11, name=f"fet-1v-{index}")
-    y = 680
+        part_box(slide, 40 + index * 280, 170, 230, 220, "F3E0C0", "2V", 16, name=f"fet-2v-{index}")
+    caption = slide.shapes.add_textbox(um(40), um(430), um(1600), um(70))
+    write(caption, "1V   110 µm × 230 µm", 16, True, "111111")
+    for index in range(10):
+        part_box(slide, 40 + index * 160, 520, 110, 230, "FFFFFF", "1V", 14, name=f"fet-1v-{index}")
+    caption = slide.shapes.add_textbox(um(40), um(800), um(1600), um(70))
+    write(caption, "2.5V   500 µm × 110 µm", 16, True, "111111")
     for index in range(2):
-        part_box(slide, 40 + index * 560, y, 500, 110, "F3E6C4", "2.5V  500×110", 14, name=f"fet-25-{index}")
+        part_box(slide, 40 + index * 580, 890, 500, 110, "F3E6C4", "2.5V", 16, name=f"fet-25-{index}")
 
 
 def mlcc_plate(slide, origin_x, origin_y, name):
@@ -330,7 +333,7 @@ def draw_mlcc_plates(slide):
 
 
 def draw_bond_pads(slide):
-    slide_title(slide, "PAD，和第一页左右短边的焊盘同一尺寸、同一比例：60 µm × 72 µm。")
+    slide_title(slide, "PAD，和第一页左右短边同一比例。径向 60 µm，切向 72 µm。外沿距 seal ring 内沿 10 µm。")
     for index in range(12):
         col = index % 6
         row = index // 6
