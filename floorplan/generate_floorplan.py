@@ -133,11 +133,30 @@ def draw_chip(slide):
     corners(slide, X, Y)
 
     pad_outer = SEAL + PAD_TO_SEAL
-    left_names = ["AVDD", "CLK", "EN", "VREF", "DT", "PH", "MODE", "VIN"]
-    right_names = ["PGND", "VH", "VM", "VL", "HM_H", "HM_M", "ML_M", "ML_L", "LDO", "GND"]
-    for i, cy in enumerate(edge_centers(DIE_H)):
-        box(pad_outer, cy - PAD_TANG / 2, PAD_RADIAL, PAD_TANG, "F4EAD2", left_names[i % len(left_names)], 7, name=f"pad-left-{i}")
-        box(DIE_W - pad_outer - PAD_RADIAL, cy - PAD_TANG / 2, PAD_RADIAL, PAD_TANG, "F4EAD2", right_names[i % len(right_names)], 7, name=f"pad-right-{i}")
+    # Pads on the four edges stop where the perpendicular pad row begins,
+    # so the corners do not stack two pads on top of each other.
+    inner = pad_outer + PAD_RADIAL
+    half = PAD_TANG / 2
+
+    def centers_along(length):
+        first = inner + half
+        last = length - inner - half
+        span = last - first
+        count = int(span // PAD_PITCH) + 1
+        used = (count - 1) * PAD_PITCH
+        start = first + (span - used) / 2
+        return [start + i * PAD_PITCH for i in range(count)]
+
+    top_names = ["VIN", "VH", "VM", "VL", "VOUT"]
+    bot_names = ["PGND", "AGND"]
+    left_names = ["AVDD", "CLK", "EN", "VREF", "DT", "PH", "MODE"]
+    right_names = ["HM_H", "HM_M", "ML_M", "ML_L", "LDO", "GND"]
+    for i, cx in enumerate(centers_along(DIE_W)):
+        box(cx - half, pad_outer, PAD_TANG, PAD_RADIAL, "F4EAD2", top_names[i % len(top_names)], 7, name=f"pad-top-{i}")
+        box(cx - half, DIE_H - pad_outer - PAD_RADIAL, PAD_TANG, PAD_RADIAL, "F4EAD2", bot_names[i % len(bot_names)], 7, name=f"pad-bot-{i}")
+    for i, cy in enumerate(centers_along(DIE_H)):
+        box(pad_outer, cy - half, PAD_RADIAL, PAD_TANG, "F4EAD2", left_names[i % len(left_names)], 7, name=f"pad-left-{i}")
+        box(DIE_W - pad_outer - PAD_RADIAL, cy - half, PAD_RADIAL, PAD_TANG, "F4EAD2", right_names[i % len(right_names)], 7, name=f"pad-right-{i}")
 
     notes = slide.shapes.add_textbox(Inches(8.55), Inches(0.35), Inches(4.5), Inches(6.8))
     write_lines(
@@ -145,7 +164,7 @@ def draw_chip(slide):
         [
             ("X = 2 mm，Y = 1 mm", 18, True),
             ("含 seal ring，面积 2.00 mm²。后面几页的管子、MLCC 盘子和 PAD 与这一页同一比例，复制过来就是芯片上的大小。", 13, False),
-            ("左右短边的 pad 外沿距 seal ring 内沿 10 µm。上下长边只有 seal ring。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
+            ("四边都摆了 pad，外沿距 seal ring 内沿 10 µm。pitch 100 µm，拐角留出相邻那一排 pad 的位置，避免叠在一起。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
             ("2V 是 230×220 µm，1V 是 110×230 µm，2.5V 是 500×110 µm。宽在前，高在后，和这一页的 X、Y 同一个方向。", 13, False),
             ("第 2 页是这三种管子。第 3 页是 4 个 MLCC 放置盘子，每个是一组，可以整组拖动。第 4 页是和左右短边相同尺寸的 PAD。", 13, False),
         ],
