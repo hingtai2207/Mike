@@ -166,7 +166,7 @@ def draw_chip(slide):
             ("X = 2 mm，Y = 1 mm", 18, True),
             ("含 seal ring，面积 2.00 mm²。后面几页的管子、MLCC 盘子和 PAD 与这一页同一比例，复制过来就是芯片上的大小。", 13, False),
             ("四边都摆了 pad，外沿距 seal ring 内沿 10 µm。pitch 100 µm，拐角留出相邻那一排 pad 的位置，避免叠在一起。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
-            ("2V 是 230×220 µm，1V 是 110×230 µm，2.5V 是 500×110 µm。宽在前，高在后，和这一页的 X、Y 同一个方向。", 13, False),
+            ("2V 有两套：230×220 µm 和 110×440 µm。1V 是 110×230 µm，2.5V 是 500×110 µm。宽在前，高在后。", 13, False),
             ("第 2 页是这三种管子。第 3 页是 4 个 0201 盘子。第 4 页是 PAD。第 5 页是 4 个 01005 盘子。都是整组拖动。", 13, False),
         ],
     )
@@ -320,6 +320,10 @@ def draw_transistors(slide):
     write(caption, "2.5V   500 µm × 110 µm", 16, True, "111111")
     for index in range(2):
         part_box(slide, 40 + index * 580, 890, 500, 110, "F3E6C4", "2.5V", 16, name=f"fet-25-{index}")
+    caption = slide.shapes.add_textbox(um(40), um(1060), um(1600), um(70))
+    write(caption, "2V   110 µm × 440 µm", 16, True, "111111")
+    for index in range(6):
+        part_box(slide, 40 + index * 160, 1150, 110, 440, "F3E0C0", "2V", 14, name=f"fet-2v-tall-{index}")
 
 
 def mlcc_plate(slide, origin_x, origin_y, name):
