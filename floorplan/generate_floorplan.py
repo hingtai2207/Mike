@@ -93,6 +93,7 @@ def build():
     draw_transistors(prs.slides.add_slide(blank))
     draw_mlcc_plates(prs.slides.add_slide(blank))
     draw_bond_pads(prs.slides.add_slide(blank))
+    draw_mlcc_01005(prs.slides.add_slide(blank))
     return prs
 
 
@@ -166,7 +167,7 @@ def draw_chip(slide):
             ("含 seal ring，面积 2.00 mm²。后面几页的管子、MLCC 盘子和 PAD 与这一页同一比例，复制过来就是芯片上的大小。", 13, False),
             ("四边都摆了 pad，外沿距 seal ring 内沿 10 µm。pitch 100 µm，拐角留出相邻那一排 pad 的位置，避免叠在一起。10 µm 和 seal 宽 12 µm 是占位。", 13, False),
             ("2V 是 230×220 µm，1V 是 110×230 µm，2.5V 是 500×110 µm。宽在前，高在后，和这一页的 X、Y 同一个方向。", 13, False),
-            ("第 2 页是这三种管子。第 3 页是 4 个 MLCC 放置盘子，每个是一组，可以整组拖动。第 4 页是和左右短边相同尺寸的 PAD。", 13, False),
+            ("第 2 页是这三种管子。第 3 页是 4 个 0201 盘子。第 4 页是 PAD。第 5 页是 4 个 01005 盘子。都是整组拖动。", 13, False),
         ],
     )
 
@@ -345,8 +346,41 @@ def mlcc_plate(slide, origin_x, origin_y, name):
     group_shapes(slide, made, name)
 
 
+def mlcc_plate_01005(slide, origin_x, origin_y, name):
+    """01005 landing. Body 400×200, electrode 100 µm, so one solder row."""
+    made = []
+    span = 2 * PITCH + PAD
+    rows = [(0, "wb"), (72, "wb"), (144, "smt"), (444, "smt"), (516, "wb"), (588, "wb")]
+    for top, kind in rows:
+        fill = "D08A45" if kind == "smt" else "F3E2B0"
+        for col in range(3):
+            made.append(part_box(
+                slide, origin_x + col * PITCH, origin_y + top, PAD, PAD, fill, "", 8,
+                name=f"{name}-{kind}-{col}",
+            ))
+    made.append(part_box(
+        slide, origin_x + 2, origin_y + 124, 200, 400, None, "01005", 12,
+        line="2D6A45", dashed=True, name=f"{name}-body",
+    ))
+    made.append(part_box(
+        slide, origin_x, origin_y + 148, span, 32, None, "P", 12, line=None, name=f"{name}-P",
+    ))
+    made.append(part_box(
+        slide, origin_x, origin_y + 448, span, 32, None, "N", 12, line=None, name=f"{name}-N",
+    ))
+    group_shapes(slide, made, name)
+
+
+def draw_mlcc_01005(slide):
+    slide_title(slide, "01005 盘子，和第一页同一比例。整组拖动。橙是焊接，浅黄是打线。")
+    note = slide.shapes.add_textbox(um(40), um(70), um(2200), um(80))
+    write(note, "本体 400×200 µm，电极 100 µm。宽度放 3 个 60 µm 焊盘，pitch 72 µm，一排 204 µm。每端一排焊接、两排打线。", 14, False, "111111")
+    for index in range(4):
+        mlcc_plate_01005(slide, 40 + index * 280, 180, f"MLCC01005-{index + 1}")
+
+
 def draw_mlcc_plates(slide):
-    slide_title(slide, "MLCC 放置盘子，和第一页同一比例。一排 5 个 60 µm、pitch 72 µm。橙是焊接，浅黄是打线。整组拖动。")
+    slide_title(slide, "0201 放置盘子，和第一页同一比例。一排 5 个 60 µm、pitch 72 µm。橙是焊接，浅黄是打线。整组拖动。")
     for index in range(4):
         mlcc_plate(slide, 40 + index * 420, 160, f"MLCC-{index + 1}")
 
