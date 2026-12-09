@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>NOC 芯片布局 v1</title>
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0;
+    background: #eceae4;
+    color: #1c1c1c;
+    font: 14px/1.45 "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  }
+  header, main { max-width: 1500px; margin: 0 auto; padding: 20px 24px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0 0 6px; }
+  h2 { font-size: 16px; font-weight: 650; margin: 22px 0 8px; }
+  p { margin: 6px 0; }
+  .sheet {
+    background: white;
+    border: 1px solid #c8c4ba;
+    overflow: auto;
+  }
+  .sheet svg { display: block; width: 100%; height: auto; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 8px 12px;
+    margin: 8px 0 4px;
+  }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #333; }
+  input { font: 13px ui-monospace, Consolas, monospace; padding: 4px 6px; border: 1px solid #b7b3a8; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  button {
+    font: 13px "Segoe UI", sans-serif;
+    padding: 6px 10px;
+    border: 1px solid #1c1c1c;
+    background: #f6f3ea;
+    cursor: pointer;
+  }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { border-bottom: 1px solid #ddd; text-align: left; padding: 4px 8px; vertical-align: top; }
+  th { font-weight: 650; }
+  .ok { color: #1d6b32; }
+  .no { color: #8a2a2a; }
+  pre {
+    background: #f6f3ea;
+    border: 1px solid #ddd;
+    padding: 10px;
+    overflow: auto;
+    font: 12px/1.4 ui-monospace, Consolas, monospace;
+  }
+  .note { font-size: 13px; max-width: 980px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NOC 芯片布局旧稿</h1>
+  <p class="note">要改的是 floorplan/noc_floorplan.pptx。芯片含 seal ring 为 2.00 mm²，四颗飞电容按 VC1 到 VC4 摆。这一页是上一版，不是 2 mm²。</p>
+</header>
+<main>
+  <div class="grid" id="form"></div>
+  <div class="row">
+    <button id="reset" type="button">恢复文件里的参数</button>
+    <button id="svg" type="button">下载 SVG</button>
+  </div>
+  <div class="sheet" id="sheet"></div>
+  <h2>检查</h2>
+  <div id="checks"></div>
+  <h2>坐标（原点在芯片左上角，y 向下，单位 µm）</h2>
+  <div id="table"></div>
+  <h2>这一版怎么定的</h2>
+  <div id="notes" class="note"></div>
+  <h2>当前参数</h2>
+  <pre id="dump"></pre>
+</main>
+<script>
+const CONFIG = {
+  // —— 功率管。110×230 是 1V 的 nch / pch1。2V 的 nch2 / pch2 叠成两倍高。
+  fet_w: 110,
+  fet_h: 230,
+  fet_gap: 18,
+  well_gap: 28,
+  guard: 12,
+  drv_w: 190,
+
+  // —— 0201。名义尺寸来自 Murata GRM033 / 太阳诱电：L 0.60、W 0.30、电极 e 0.15±0.05 mm。
+  cap_L: 600,
+  cap_W: 300,
+  cap_e: 150,
+  pad: 60,
+  pad_pitch: 72,
+  pad_cols: 5,
+  solder_rows: 2,
+  wb_rows: 2,
+  fly_count: 4,
+  // 电容体之间的净距。要求 ≥100，这里留 20 µm。
+  cap_gap: 120,
+  cap_keep: 24,
+
+  // —— LDO。nch25 的宽高先按「一颗 2.5V 功率管」占位，改成你版图里的实际外形。
+  ctrl_w: 200,
+  ctrl_h: 168,
+  nch25_w: 160,
+  nch25_h: 320,
+  // 65nm MIM 按 1.5 fF/µm² 估。密度不同就改这个数。
+  mim_fF_um2: 1.5,
+  cdec_pF: 250,
+  col_gap: 16,
+
+  // —— 控制器只做估算，放在左下，不铺满。
+  noc_w: 520,
+  noc_h: 240,
+  bot_gap: 16,
+
+  // —— 外圈打线焊盘。
+  bond_t: 70,
+  bond_r: 100,
+  bond_pitch: 120,
+  corner: 150,
+  ring_gap: 36
+};
+
+const FIELDS = [
+  ["fet_w", "1V 管宽 µm"],
+  ["fet_h", "1V 管高 µm"],
+  ["fet_gap", "管间距"],
+  ["well_gap", "2V / 1V 阱间距"],
+  ["drv_w", "驱动条宽"],
+  ["pad", "飞电容焊盘 µm"],
+  ["pad_pitch", "焊盘 pitch"],
+  ["pad_cols", "每排焊盘数"],
+  ["fly_count", "飞电容个数"],
+  ["cap_gap", "电容净距 ≥100"],
+  ["cap_e", "0201 电极 e"],
+  ["ctrl_w", "LDO 控制器宽"],
+  ["ctrl_h", "LDO 控制器高"],
+  ["nch25_w", "nch25 宽"],
+  ["nch25_h", "nch25 高"],
+  ["mim_fF_um2", "MIM fF/µm²"],
+  ["cdec_pF", "每颗去耦 pF"],
+  ["noc_w", "控制器宽"],
+  ["noc_h", "控制器高"]
+];
+
+const SWITCHES = [
+  { name: "S1", v: 2 },
+  { name: "S2", v: 2 },
+  { name: "S4", v: 2 },
+  { name: "S3", v: 1 },
+  { name: "S5", v: 1 },
+  { name: "S6", v: 1 }
+];
+
+function num(v, d) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+
+function compute(c) {
+  const pad = c.pad;
+  const pitch = c.pad_pitch;
+  const cols = Math.max(1, Math.round(c.pad_cols));
+  const spanX = (cols - 1) * pitch + pad;
+  const e = c.cap_e;
+  const mid = c.cap_L - 2 * e;
+  const solderN = c.solder_rows;
+  const wbN = c.wb_rows;
+  const solderStack = (solderN - 1) * pitch + pad;
+  const inset = (e - solderStack) / 2;
+
+  // 以电容体顶为 y=0，向下为正。焊盘可以伸到体外（打线）。
+  const rows = [];
+  const topOuterCenter = inset + pad / 2;
+  for (let i = wbN - 1; i >= 0; i--) {
+    const center = topOuterCenter - (i + 1) * pitch;
+    rows.push({ kind: "wb", end: "top", y: center - pad / 2 });
+  }
+  for (let i = 0; i < solderN; i++) {
+    const center = topOuterCenter + i * pitch;
+    rows.push({ kind: "smt", end: "top", y: center - pad / 2 });
+  }
+  const botInner = c.cap_L - e + inset;
+  for (let i = 0; i < solderN; i++) {
+    const center = botInner + pad / 2 + i * pitch;
+    rows.push({ kind: "smt", end: "bot", y: center - pad / 2 });
+  }
+  const botOuterCenter = botInner + pad / 2 + (solderN - 1) * pitch;
+  for (let i = 0; i < wbN; i++) {
+    const center = botOuterCenter + (i + 1) * pitch;
+    rows.push({ kind: "wb", end: "bot", y: center - pad / 2 });
+  }
+  const y0 = Math.min(...rows.map((r) => r.y));
+  const y1 = Math.max(...rows.map((r) => r.y)) + pad;
+  const siteH = y1 - y0;
+  rows.forEach((r) => { r.y -= y0; });
+  const bodyY = -y0;
+  const topSmt = rows.filter((r) => r.kind === "smt" && r.end === "top");
+  const botSmt = rows.filter((r) => r.kind === "smt" && r.end === "bot");
+  const smtGap = botSmt[0].y - (topSmt[topSmt.length - 1].y + pad);
+
+  const fetH = c.fet_h * 2;
+  const bodyMid = bodyY + c.cap_L / 2;
+  const fetY = bodyMid - fetH / 2;
+
+  let coreW = c.guard;
+  const fets = SWITCHES.map((s, i) => {
+    const gap = i === 0 ? 0 : (SWITCHES[i - 1].v !== s.v ? c.well_gap : c.fet_gap);
+    coreW += gap;
+    const x = coreW;
+    coreW += c.fet_w;
+    return { ...s, x, h: s.v === 2 ? fetH : c.fet_h };
+  });
+  coreW += c.guard + c.drv_w;
+
+  const fly = Math.max(1, Math.round(c.fly_count));
+  const capPitch = c.cap_W + c.cap_gap;
+  const channelW = c.cap_keep * 2 + (fly - 1) * capPitch + spanX;
+
+  const mimSide = Math.sqrt((c.cdec_pF * 1000) / c.mim_fF_um2);
+  const mimBlock = mimSide * 2 + c.col_gap;
+  const mainW = Math.max(c.ctrl_w, c.nch25_w);
+  const railW = c.ctrl_w;
+  const ldoW = mainW + c.col_gap + railW + c.col_gap + mimBlock;
+
+  const ring = c.bond_r + c.ring_gap;
+  const contentW = coreW + channelW + coreW + ldoW;
+  const contentH = siteH + c.bot_gap + c.noc_h;
+  const dieW = contentW + ring * 2;
+  const dieH = contentH + ring * 2;
+
+  const H = {
+    name: "Hcore",
+    x: ring,
+    y: ring,
+    w: coreW,
+    h: siteH,
+    top: "VH",
+    bot: "VL",
+    drvSide: "right",
+    fets
+  };
+  const Ch = { name: "Cf", x: H.x + H.w, y: ring, w: channelW, h: siteH };
+  const M = {
+    name: "Mcore",
+    x: Ch.x + Ch.w,
+    y: ring,
+    w: coreW,
+    h: siteH,
+    top: "VM",
+    bot: "VL",
+    drvSide: "left",
+    fets
+  };
+  const L = { name: "LDO", x: M.x + M.w, y: ring, w: ldoW, h: siteH };
+
+  const caps = [];
+  for (let i = 0; i < fly; i++) {
+    const x = Ch.x + c.cap_keep + i * capPitch;
+    caps.push({
+      name: "Cf" + (i + 1),
+      x,
+      y: Ch.y,
+      spanX,
+      bodyX: x + (spanX - c.cap_W) / 2,
+      bodyY: Ch.y + bodyY,
+      bodyW: c.cap_W,
+      bodyH: c.cap_L
+    });
+  }
+
+  const noc = { x: ring, y: ring + siteH + c.bot_gap, w: c.noc_w, h: c.noc_h };
+  const botDecap = {
+    x: noc.x + noc.w,
+    y: noc.y,
+    w: dieW - ring - (noc.x + noc.w),
+    h: c.noc_h
+  };
+
+  const pads = placeBond(c, dieW, dieH, ring);
+  const smtOnTerm = solderStack <= e;
+  const landMax0201 = 400;
+  const landMax01005 = 300;
+  const padClear = capPitch - spanX;
+
+  return {
+    c, pad, pitch, cols, spanX, e, mid, solderStack, inset, smtGap, rows, bodyY,
+    siteH, fetH, fetY, coreW, channelW, capPitch, fly, mimSide, mimBlock, mainW, railW,
+    ring, dieW, dieH, H, Ch, M, L, caps, noc, botDecap, pads,
+    smtOnTerm, landMax0201, landMax01005, padClear
+  };
+}
+
+function placeBond(c, dieW, dieH, ring) {
+  const pads = [];
+  const pitch = c.bond_pitch;
+  const names = {
+    top: ["VIN", "VH", "VM", "VL", "VOUT"],
+    bot: ["PGND", "PGND", "PGND", "AGND"],
+    left: ["AVDD", "CLK", "EN", "VREF", "DT", "PH", "MODE", "PWM", "AVSS"],
+    right: ["HM_H", "HM_M", "ML_M", "ML_L", "LDO", "GND", "VIN"]
+  };
+  function along(len) {
+    const n = Math.floor((len - 2 * c.corner) / pitch);
+    const start = (len - n * pitch) / 2 + pitch / 2;
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(start + i * pitch);
+    return out;
+  }
+  along(dieW).forEach((x, i) => {
+    if (x < c.corner || x > dieW - c.corner) return;
+    pads.push({ side: "top", x: x - c.bond_t / 2, y: 16, w: c.bond_t, h: c.bond_r, name: names.top[i % names.top.length] });
+  });
+  along(dieW).forEach((x, i) => {
+    if (x < c.corner || x > dieW - c.corner) return;
+    pads.push({ side: "bot", x: x - c.bond_t / 2, y: dieH - 16 - c.bond_r, w: c.bond_t, h: c.bond_r, name: names.bot[i % names.bot.length] });
+  });
+  along(dieH).forEach((y, i) => {
+    if (y < c.corner || y > dieH - c.corner) return;
+    pads.push({ side: "left", x: 16, y: y - c.bond_t / 2, w: c.bond_r, h: c.bond_t, name: names.left[i % names.left.length] });
+    pads.push({ side: "right", x: dieW - 16 - c.bond_r, y: y - c.bond_t / 2, w: c.bond_r, h: c.bond_t, name: names.right[i % names.right.length] });
+  });
+  return pads;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[ch]));
+}
+
+function render(m) {
+  const c = m.c;
+  const parts = [];
+  const el = (s) => parts.push(s);
+  el(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${m.dieW.toFixed(1)} ${m.dieH.toFixed(1)}" font-family="Arial, Helvetica, sans-serif">`);
+  el(`<rect width="${m.dieW}" height="${m.dieH}" fill="#fff"/>`);
+  el(`<defs>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#c5c1b6" stroke-width="1"/>
+    </pattern>
+  </defs>`);
+
+  // 四角标记
+  const k = c.corner;
+  const corners = [
+    `0,0 ${k},0 0,${k}`,
+    `${m.dieW},0 ${m.dieW - k},0 ${m.dieW},${k}`,
+    `0,${m.dieH} ${k},${m.dieH} 0,${m.dieH - k}`,
+    `${m.dieW},${m.dieH} ${m.dieW - k},${m.dieH} ${m.dieW},${m.dieH - k}`
+  ];
+  corners.forEach((p) => el(`<polygon points="${p}" fill="#7aa57a" stroke="#2d5a32" stroke-width="2"/>`));
+
+  m.pads.forEach((p) => {
+    el(`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="#f4ead2" stroke="#222" stroke-width="1.5"/>`);
+    const tx = p.x + p.w / 2;
+    const ty = p.y + p.h / 2;
+    el(`<text x="${tx}" y="${ty}" text-anchor="middle" dominant-baseline="middle" font-size="22" fill="#222">${esc(p.name)}</text>`);
+  });
+
+  el(`<rect x="8" y="8" width="${m.dieW - 16}" height="${m.dieH - 16}" fill="none" stroke="#222" stroke-width="3"/>`);
+
+  // 三个功率区加 LDO
+  drawCore(el, m, m.H);
+  drawChannel(el, m);
+  drawCore(el, m, m.M);
+  drawLdo(el, m);
+
+  // 底部控制器和剩余的 input decap
+  el(`<rect x="${m.botDecap.x}" y="${m.botDecap.y}" width="${m.botDecap.w}" height="${m.botDecap.h}" fill="url(#hatch)" stroke="#888" stroke-width="1.5"/>`);
+  el(`<text x="${m.botDecap.x + m.botDecap.w / 2}" y="${m.botDecap.y + m.botDecap.h / 2}" text-anchor="middle" dominant-baseline="middle" font-size="36" fill="#444">input decap</text>`);
+  el(`<rect x="${m.noc.x}" y="${m.noc.y}" width="${m.noc.w}" height="${m.noc.h}" fill="#efeaf6" stroke="#222" stroke-width="2"/>`);
+  el(`<text x="${m.noc.x + m.noc.w / 2}" y="${m.noc.y + m.noc.h / 2 - 16}" text-anchor="middle" font-size="36" fill="#222">Controller</text>`);
+  el(`<text x="${m.noc.x + m.noc.w / 2}" y="${m.noc.y + m.noc.h / 2 + 22}" text-anchor="middle" font-size="26" fill="#333">NOC 估算 ${Math.round(c.noc_w)}×${Math.round(c.noc_h)}</text>`);
+
+  el(`</svg>`);
+  return parts.join("");
+}
+
+function drawCore(el, m, core) {
+  const c = m.c;
+  el(`<rect x="${core.x}" y="${core.y}" width="${core.w}" height="${core.h}" fill="#fbfbf8" stroke="#222" stroke-width="2"/>`);
+  // 上下两截对着打线排，做 input decap
+  const topH = m.fetY;
+  const botY = m.fetY + m.fetH;
+  const botH = m.siteH - botY;
+  el(`<rect x="${core.x}" y="${core.y}" width="${core.w}" height="${topH}" fill="url(#hatch)" stroke="none"/>`);
+  el(`<rect x="${core.x}" y="${core.y + botY}" width="${core.w}" height="${botH}" fill="url(#hatch)" stroke="none"/>`);
+  el(`<text x="${core.x + core.w / 2}" y="${core.y + topH / 2}" text-anchor="middle" dominant-baseline="middle" font-size="28" fill="#555">input decap</text>`);
+  el(`<text x="${core.x + core.w / 2}" y="${core.y + botY + botH / 2}" text-anchor="middle" dominant-baseline="middle" font-size="28" fill="#555">input decap</text>`);
+
+  const rail = 26;
+  const topColor = core.top === "VH" ? "#c44747" : "#2f66b5";
+  el(`<rect x="${core.x + 8}" y="${core.y + m.fetY - rail}" width="${core.w - 16}" height="${rail}" fill="${topColor}"/>`);
+  el(`<text x="${core.x + 18}" y="${core.y + m.fetY - 6}" font-size="20" fill="#fff">${core.top}</text>`);
+  el(`<rect x="${core.x + 8}" y="${core.y + m.fetY + m.fetH}" width="${core.w - 16}" height="${rail}" fill="#1b1b1b"/>`);
+  el(`<text x="${core.x + 18}" y="${core.y + m.fetY + m.fetH + 19}" font-size="20" fill="#fff">${core.bot}</text>`);
+
+  const drvX = core.drvSide === "right" ? core.x + core.w - c.drv_w : core.x;
+  core.fets.forEach((s) => {
+    const x = core.x + (core.drvSide === "left" ? c.drv_w : 0) + s.x;
+    const y = core.y + m.fetY;
+    const h = s.h;
+    el(`<rect x="${x}" y="${y}" width="${c.fet_w}" height="${h}" fill="${s.v === 2 ? "#f7f1e6" : "#fff"}" stroke="#222" stroke-width="2"/>`);
+    if (s.v === 2) {
+      el(`<line x1="${x}" y1="${y + h / 2}" x2="${x + c.fet_w}" y2="${y + h / 2}" stroke="#222" stroke-width="1.5"/>`);
+    }
+    el(`<text x="${x + c.fet_w / 2}" y="${y + 36}" text-anchor="middle" font-size="32" font-weight="700" fill="#111">${s.name}</text>`);
+    el(`<text x="${x + c.fet_w / 2}" y="${y + 64}" text-anchor="middle" font-size="20" fill="#333">${s.v === 2 ? "2V" : "1V"}</text>`);
+  });
+
+  el(`<rect x="${drvX}" y="${core.y + m.fetY}" width="${c.drv_w}" height="${m.fetH}" fill="#e6eef6" stroke="#222" stroke-width="2"/>`);
+  const cx = drvX + c.drv_w / 2;
+  const cy = core.y + m.fetY + m.fetH / 2;
+  const drvName = core.name === "Hcore" ? "HVHS + DRIV" : "LVHS + DRIV";
+  el(`<text x="${cx}" y="${cy - 16}" text-anchor="middle" font-size="24" fill="#123">${drvName}</text>`);
+  el(`<text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="20" fill="#123">估算</text>`);
+
+  const swX = core.drvSide === "right" ? core.x + core.w - 16 : core.x;
+  el(`<rect x="${swX}" y="${core.y + m.fetY}" width="16" height="${m.fetH}" fill="#2f8f4e"/>`);
+
+  el(`<text x="${core.x + 12}" y="${core.y + 32}" font-size="32" font-weight="700" fill="#111">${core.name}</text>`);
+}
+
+function drawChannel(el, m) {
+  const ch = m.Ch;
+  el(`<rect x="${ch.x}" y="${ch.y}" width="${ch.w}" height="${ch.h}" fill="#f3f6f3" stroke="#222" stroke-width="2"/>`);
+  el(`<text x="${ch.x + 12}" y="${ch.y + 32}" font-size="32" font-weight="700" fill="#143">MLCC 0201</text>`);
+  m.caps.forEach((cap, idx) => {
+    m.rows.forEach((r) => {
+      for (let i = 0; i < m.cols; i++) {
+        const x = cap.x + i * m.pitch;
+        const y = ch.y + r.y;
+        const fill = r.kind === "smt" ? "#d08a45" : "#f3e2b0";
+        el(`<rect x="${x}" y="${y}" width="${m.pad}" height="${m.pad}" fill="${fill}" stroke="#222" stroke-width="1"/>`);
+      }
+    });
+    el(`<rect x="${cap.bodyX}" y="${cap.bodyY}" width="${cap.bodyW}" height="${cap.bodyH}" fill="none" stroke="#2d6a45" stroke-width="2" stroke-dasharray="8 5"/>`);
+    const e = m.e;
+    el(`<rect x="${cap.bodyX}" y="${cap.bodyY}" width="${cap.bodyW}" height="${e}" fill="#d9d3c6" fill-opacity="0.55" stroke="none"/>`);
+    el(`<rect x="${cap.bodyX}" y="${cap.bodyY + cap.bodyH - e}" width="${cap.bodyW}" height="${e}" fill="#d9d3c6" fill-opacity="0.55" stroke="none"/>`);
+    el(`<text x="${cap.bodyX + cap.bodyW / 2}" y="${cap.bodyY + cap.bodyH / 2}" text-anchor="middle" font-size="32" font-weight="700" fill="#143">${cap.name}</text>`);
+    if (idx === 0) {
+      el(`<text x="${cap.x}" y="${ch.y + m.rows[0].y - 8}" font-size="20" fill="#555">WB</text>`);
+      const smt = m.rows.find((r) => r.kind === "smt");
+      el(`<text x="${cap.x}" y="${ch.y + smt.y - 6}" font-size="20" fill="#6a3d12">SMT</text>`);
+    }
+  });
+}
+
+function drawLdo(el, m) {
+  const c = m.c;
+  const L = m.L;
+  el(`<rect x="${L.x}" y="${L.y}" width="${L.w}" height="${L.h}" fill="#f8f6f0" stroke="#222" stroke-width="2"/>`);
+  el(`<text x="${L.x + 12}" y="${L.y + 32}" font-size="32" font-weight="700" fill="#111">LDO</text>`);
+
+  let x = L.x + 10;
+  const y0 = L.y + 52;
+  const innerH = L.h - 64;
+
+  // 主 LDO：控制器 + 一颗 nch25，剩下的高度做 input decap
+  const mainH = c.ctrl_h + 10 + c.nch25_h;
+  el(`<rect x="${x}" y="${y0}" width="${m.mainW}" height="${c.ctrl_h}" fill="#e5f0e2" stroke="#222" stroke-width="2"/>`);
+  el(`<text x="${x + m.mainW / 2}" y="${y0 + c.ctrl_h / 2 - 10}" text-anchor="middle" font-size="24" fill="#111">LDO ctrl</text>`);
+  el(`<text x="${x + m.mainW / 2}" y="${y0 + c.ctrl_h / 2 + 18}" text-anchor="middle" font-size="18" fill="#333">估算</text>`);
+  const ny = y0 + c.ctrl_h + 10;
+  const nx = x + (m.mainW - c.nch25_w) / 2;
+  el(`<rect x="${nx}" y="${ny}" width="${c.nch25_w}" height="${c.nch25_h}" fill="#f3e6c4" stroke="#222" stroke-width="2.5"/>`);
+  el(`<text x="${nx + c.nch25_w / 2}" y="${ny + c.nch25_h / 2 - 12}" text-anchor="middle" font-size="26" fill="#111">nch25</text>`);
+  el(`<text x="${nx + c.nch25_w / 2}" y="${ny + c.nch25_h / 2 + 16}" text-anchor="middle" font-size="18" fill="#333">×1</text>`);
+  const used = (ny + c.nch25_h) - y0;
+  if (innerH - used > 40) {
+    const hy = ny + c.nch25_h + 8;
+    const hh = innerH - used - 8;
+    el(`<rect x="${x}" y="${hy}" width="${m.mainW}" height="${hh}" fill="url(#hatch)" stroke="#888" stroke-width="1"/>`);
+    el(`<text x="${x + m.mainW / 2}" y="${hy + hh / 2}" text-anchor="middle" dominant-baseline="middle" font-size="20" fill="#444">input decap</text>`);
+  }
+
+  x += m.mainW + c.col_gap;
+  const rails = [
+    ["pch", "VREG_HM_H"],
+    ["nch", "VREG_HM_M"],
+    ["pch", "VREG_ML_M"],
+    ["nch", "VREG_ML_L"]
+  ];
+  const railGap = Math.max(8, (innerH - rails.length * c.ctrl_h) / Math.max(1, rails.length - 1));
+  rails.forEach((r, i) => {
+    const y = y0 + i * (c.ctrl_h + railGap);
+    el(`<rect x="${x}" y="${y}" width="${m.railW}" height="${c.ctrl_h}" fill="#e5f0e2" stroke="#222" stroke-width="2"/>`);
+    el(`<text x="${x + m.railW / 2}" y="${y + c.ctrl_h / 2 - 12}" text-anchor="middle" font-size="20" fill="#111">Shunt ${r[0]}</text>`);
+    el(`<text x="${x + m.railW / 2}" y="${y + c.ctrl_h / 2 + 14}" text-anchor="middle" font-size="18" fill="#333">${r[1]}</text>`);
+  });
+
+  x += m.railW + c.col_gap;
+  const caps = [
+    ["250p", "VH", "HM_H"],
+    ["250p", "HM_M", "VM"],
+    ["250p", "VM", "ML_M"],
+    ["250p", "ML_L", "VL"]
+  ];
+  const my = y0 + Math.max(0, (innerH - m.mimBlock) / 2);
+  caps.forEach((cap, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const cx = x + col * (m.mimSide + c.col_gap);
+    const cy = my + row * (m.mimSide + c.col_gap);
+    el(`<rect x="${cx}" y="${cy}" width="${m.mimSide}" height="${m.mimSide}" fill="#d7e4f2" stroke="#222" stroke-width="2"/>`);
+    el(`<text x="${cx + m.mimSide / 2}" y="${cy + m.mimSide / 2 - 16}" text-anchor="middle" font-size="32" fill="#123">${cap[0]}</text>`);
+    el(`<text x="${cx + m.mimSide / 2}" y="${cy + m.mimSide / 2 + 20}" text-anchor="middle" font-size="24" fill="#123">${cap[1]}–${cap[2]}</text>`);
+  });
+}
+
+function checks(m) {
+  const c = m.c;
+  const items = [
+    [m.spanX <= m.landMax0201, `5 个 ${c.pad} µm 焊盘、pitch ${c.pad_pitch} µm，一排宽 ${m.spanX.toFixed(0)} µm。0201 推荐焊盘宽度大约 300–400 µm，这一排放得下。`],
+    [m.spanX > m.landMax01005, `01005 推荐焊盘宽度大约到 300 µm。这一排是 ${m.spanX.toFixed(0)} µm，这一版用 0201。`],
+    [m.smtOnTerm, `两排焊接盘跨度 ${m.solderStack.toFixed(0)} µm，名义电极 ${m.e.toFixed(0)} µm。居中后内沿之间是 ${m.smtGap.toFixed(0)} µm，陶瓷中间长 ${m.mid.toFixed(0)} µm。`],
+    [m.e - m.solderStack < 0, `电极做到最小 100 µm 时，两排 60 µm 焊盘罩不住。这一版按名义电极 150 µm。`],
+    [c.cap_gap >= 100, `电容体净距 ${c.cap_gap} µm，中心 pitch ${m.capPitch.toFixed(0)} µm。相邻焊盘排之间还剩 ${m.padClear.toFixed(0)} µm。`],
+    [true, `四颗 ${c.cdec_pF} pF 按 MIM ${c.mim_fF_um2} fF/µm²，每颗边长 ${m.mimSide.toFixed(0)} µm。`]
+  ];
+  return `<ul>${items.map(([ok, text]) => `<li class="${ok ? "ok" : "no"}">${esc(text)}</li>`).join("")}</ul>`;
+}
+
+function table(m) {
+  const rows = [
+    ["die", 0, 0, m.dieW, m.dieH],
+    ["Hcore", m.H.x, m.H.y, m.H.w, m.H.h],
+    ["MLCC channel", m.Ch.x, m.Ch.y, m.Ch.w, m.Ch.h],
+    ["Mcore", m.M.x, m.M.y, m.M.w, m.M.h],
+    ["LDO column", m.L.x, m.L.y, m.L.w, m.L.h],
+    ["Controller", m.noc.x, m.noc.y, m.noc.w, m.noc.h],
+    ["input decap 底", m.botDecap.x, m.botDecap.y, m.botDecap.w, m.botDecap.h]
+  ];
+  m.caps.forEach((cap) => rows.push([cap.name + " body", cap.bodyX, cap.bodyY, cap.bodyW, cap.bodyH]));
+  const head = "<tr><th>块</th><th>x</th><th>y</th><th>宽</th><th>高</th><th>y 从底边起</th></tr>";
+  const body = rows.map((r) => {
+    const yUp = m.dieH - r[2] - r[4];
+    return `<tr><td>${esc(r[0])}</td><td>${r[1].toFixed(0)}</td><td>${r[2].toFixed(0)}</td><td>${r[3].toFixed(0)}</td><td>${r[4].toFixed(0)}</td><td>${yUp.toFixed(0)}</td></tr>`;
+  }).join("");
+  return `<table>${head}${body}</table>`;
+}
+
+function notes(m) {
+  return `
+  <p>管脚图那一版是四角标记、四边焊盘、功率管分块、红蓝母线。这一版沿用这个排法。Hcore 顶母线是 VH，Mcore 顶母线是 VM，两边底母线都是 VL。靠飞电容的一条绿边是 SW。S1、S2、S4 是 2V 堆叠，画成两截串联；S3、S5、S6 是 1V，高度只有一半，顶边和 2V 管对齐。1V 管底边接到哪条母线，按原理图再定，这里没有假接一条线。</p>
+  <p>每个飞电容是 8 排焊盘：两端各是两排打线、两排焊接。焊接盘落在 0201 名义电极上，中间空出陶瓷。虚线框是 0.60 mm × 0.30 mm 的电容体。电容之间净距 ${m.c.cap_gap} µm。Hcore 的电平转换和驱动放在靠电容的一侧，因为 Hcore 要抬到 VH；Mcore 只到 VM。</p>
+  <p>最右边是主 LDO 的控制器和一颗 nch25，旁边四颗 ShuntReg 对应网表里的 VREG_HM_H、VREG_HM_M、VREG_ML_M、VREG_ML_L，每颗外面挂 ${m.c.cdec_pF} pF。控制器放在左下，其余底部是 input decap。功率管上下、打线排旁边的空位也是 input decap。</p>
+  <p>nch25 的 ${m.c.nch25_w}×${m.c.nch25_h} µm、控制器的 ${m.c.noc_w}×${m.c.noc_h} µm、MIM 密度 ${m.c.mim_fF_um2} fF/µm² 都是占位，换成你版图里的数就会重排。飞电容默认 4 颗，个数在上面改。</p>`;
+}
+
+let current = structuredClone(CONFIG);
+
+function draw() {
+  const m = compute(current);
+  document.getElementById("sheet").innerHTML = render(m);
+  document.getElementById("checks").innerHTML = checks(m);
+  document.getElementById("table").innerHTML = table(m);
+  document.getElementById("notes").innerHTML = notes(m);
+  document.getElementById("dump").textContent = JSON.stringify(current, null, 2);
+  document.querySelectorAll("#form input").forEach((input) => {
+    input.value = current[input.name];
+  });
+}
+
+function buildForm() {
+  const form = document.getElementById("form");
+  FIELDS.forEach(([key, label]) => {
+    const lab = document.createElement("label");
+    lab.textContent = label;
+    const input = document.createElement("input");
+    input.name = key;
+    input.type = "number";
+    input.step = "any";
+    input.addEventListener("input", () => {
+      current[key] = num(input.value, CONFIG[key]);
+      draw();
+    });
+    lab.appendChild(input);
+    form.appendChild(lab);
+  });
+}
+
+buildForm();
+draw();
+
+document.getElementById("reset").addEventListener("click", () => {
+  current = structuredClone(CONFIG);
+  draw();
+});
+document.getElementById("svg").addEventListener("click", () => {
+  const svg = document.querySelector("#sheet svg");
+  const blob = new Blob([svg.outerHTML], { type: "image/svg+xml" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "noc_floorplan_v1.svg";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+</script>
+</body>
+</html>
